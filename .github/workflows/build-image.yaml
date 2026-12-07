@@ -31,7 +31,7 @@ jobs:
           load: true
       - name: Smoke test
         run: |
-          docker run --rm "$IMG" sh -c 'command -v generate-fixtures && python3 -c "import ROOT; from hs3suite_backend import HS3TestSuiteBackend; print(ROOT.gROOT.GetVersion())"'
+          docker run --rm "$IMG" sh -c 'command -v generate-fixtures && python3 -c "import ROOT, jsonschema; from hs3suite_backend import HS3TestSuiteBackend; assert ROOT.gInterpreter.Declare(\"#include <fftw3.h>\"); print(ROOT.gROOT.GetVersion())"'
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
