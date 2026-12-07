@@ -32,7 +32,7 @@ The wrapper just forwards to the suite's own tool, vendored in the workspace at 
 docker build --platform linux/amd64 -f roofit.Dockerfile --build-arg ROOT_TAG=v6-40-04 -t hs3testsuite-roofit:v6-40-04 .
 ```
 
-The base is `registry.cern.ch/hs3-root/root-release:<ROOT_TAG>` (public, built by `hs3-docker-files` on gitlab.cern.ch; tags are ROOT release tags like `v6-40-04` and are immutable per Harbor policy). On top of it the image installs `python3-jsonschema`, which the suite runner needs, and `libfftw3-dev`, without which `RooFFTConvPdf` models cannot be evaluated.
+The base is `registry.cern.ch/hs3-root/root-release:<ROOT_TAG>` (public, built by `hs3-docker-files` on gitlab.cern.ch; tags are ROOT release tags like `v6-40-04` and are immutable per Harbor policy). On top of it the image installs `python3-jsonschema`, which the suite runner needs. The base provides `fftw3.h`, without which `RooFFTConvPdf` models cannot be evaluated; the build's smoke test checks that it is there.
 
 ## Run the suite
 
