@@ -28,8 +28,16 @@ class RooFitBackend:
         ws = self.ROOT.RooWorkspace("hs3suite_ws")
         tool = self.ROOT.RooJSONFactoryWSTool(ws)
         with suppress_root_output():
-            tool.importJSON(str(path))
+            # importJSON reports some failures by returning false instead of raising.
+            if not tool.importJSON(str(path)):
+                raise RuntimeError(f"RooFit importJSON failed for {path}")
         return ws
+
+    def apply_parameter_point(self, workspace, name: str, hs3_path: Path) -> None:
+        # RooJSONFactoryWSTool imports every parameter point as a snapshot.
+        with suppress_root_output():
+            if not workspace.loadSnapshot(name):
+                raise AssertionError(f"parameter point {name!r} not found")
 
     def upconvert(
         self, input_path: Path, output_path: Path, *, verbose: bool = False
@@ -63,11 +71,12 @@ class RooFitBackend:
         pairs = self._resolve_target_pairs(target, hs3_path)
         pdf_data_objs = []
         for pdf_name, data_name in pairs:
+            # A PyROOT null pointer is falsy but is not None.
             pdf = workspace.pdf(pdf_name)
-            if pdf is None:
+            if not pdf:
                 raise AssertionError(f"PDF {pdf_name!r} not found")
             data = workspace.data(data_name)
-            if data is None:
+            if not data:
                 raise AssertionError(f"data {data_name!r} not found")
             pdf_data_objs.append((pdf, data))
 
@@ -92,17 +101,9 @@ class RooFitBackend:
         scan_parameters = check["scan_parameters"]
         for point in check["scan_points"]:
             self._apply_parameter_point(workspace, check["reference_point"])
-            for name, value in zip(scan_parameters, point, strict=True):
-                var = workspace.var(name)
-                if not var:
-                    var = workspace.arg(name)
-                    if not var:
-                        raise AssertionError(f"scan parameter {name!r} not found")
-                    if isinstance(var, self.ROOT.RooConstVar):
-                        print(f"skipping {name!r}: RooConstVar (value {var.getVal()})")
-                        continue
-                    raise AssertionError(f"parameter {name!r} is a {var.ClassName()}, not settable!")
-                var.setVal(float(value))
+            self._apply_parameter_point(
+                workspace, dict(zip(scan_parameters, point, strict=True)), scanned=True
+            )
             with suppress_root_output():
                 values.append(2.0 * (float(combined_nll.getVal()) - reference))
         return values
@@ -125,6 +126,9 @@ class RooFitBackend:
         func = workspace.function(name) or workspace.arg(name)
         if not func:
             raise AssertionError(f"function {name!r} not found")
+        if isinstance(func, self.ROOT.RooAbsPdf):
+            # workspace.function() also finds pdfs, whose raw value is unnormalised.
+            raise AssertionError(f"{name!r} is a pdf; scan it with a pdf_scan, which normalises it")
         # A RooAbsReal carries no normalisation, so its raw value is already comparable.
         return self._scan(workspace, check, lambda: float(func.getVal()))
 
@@ -135,7 +139,7 @@ class RooFitBackend:
         for point in check["scan_points"]:
             self._apply_parameter_point(workspace, check["reference_point"])
             self._apply_parameter_point(
-                workspace, dict(zip(scan_parameters, point, strict=True))
+                workspace, dict(zip(scan_parameters, point, strict=True)), scanned=True
             )
             with suppress_root_output():
                 values.append(evaluate())
@@ -157,7 +161,15 @@ class RooFitBackend:
             return list(zip(distributions, data, strict=True))
         return [(target["pdf"], target["data"])]
 
-    def _apply_parameter_point(self, workspace, values: dict[str, float]) -> None:
+    def _apply_parameter_point(
+        self, workspace, values: dict[str, float], *, scanned: bool = False
+    ) -> None:
+        """Set ``values``; ``scanned`` says they are scan coordinates, not the reference.
+
+        A reference point legitimately lists constants, which HS3 serialises like any
+        other value and RooFit imports as RooConstVar: there is nothing to set. A scan
+        over a constant would evaluate the same point every time and freeze zeros.
+        """
         for name, value in values.items():
             var = workspace.var(name)
             if not var:
@@ -165,7 +177,10 @@ class RooFitBackend:
                 if not var:
                     raise AssertionError(f"parameter {name!r} not found")
                 if isinstance(var, self.ROOT.RooConstVar):
-                    print(f"skipping {name!r}: RooConstVar (value {var.getVal()})")
+                    if scanned:
+                        raise AssertionError(
+                            f"scan parameter {name!r} is a RooConstVar and cannot be varied"
+                        )
                     continue
                 raise AssertionError(
                     f"parameter {name!r} is a {var.ClassName()}, not settable!"
