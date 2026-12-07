@@ -17,7 +17,7 @@ GitHub Actions never runs a job container's `ENTRYPOINT`, so this must be a real
 The wrapper just forwards to the suite's own tool, vendored in the workspace at `.hs3suite/`, so `GITHUB_WORKSPACE` must be set. Since `reference_backend` is used directly as an image ref, pin `...@sha256:...` rather than a tag.
 
 **The `hs3suite_backend` plugin.** Upstream does `from hs3suite_backend import HS3TestSuiteBackend`. `roofit.Dockerfile` installs `roofit_backend.py` as `/opt/hs3testsuite/hs3suite_backend.py` and puts that dir on `PYTHONPATH`. 
-**Both names are load-bearing**: If you rename the installed module or the class and upstream will fail with ImportError.
+**Both names are load-bearing**: `generate-fixtures` relies on these defaults, so if the installed module or the class is renamed, the suite cannot find the plugin and exits with code 2. (`--backend module:Class` and `$HS3SUITE_BACKEND` select another name by hand.)
 
 ## Editing `roofit_backend.py`
 
@@ -32,6 +32,17 @@ The wrapper just forwards to the suite's own tool, vendored in the workspace at 
 docker build --platform linux/amd64 -f roofit.Dockerfile --build-arg ROOT_TAG=v6-40-04 -t hs3testsuite-roofit:v6-40-04 .
 ```
 
-The base is `registry.cern.ch/hs3-root/root-release:<ROOT_TAG>` (public, built by `hs3-docker-files` on gitlab.cern.ch; tags are ROOT release tags like `v6-40-04` and are immutable per Harbour policies.).
+The base is `registry.cern.ch/hs3-root/root-release:<ROOT_TAG>` (public, built by `hs3-docker-files` on gitlab.cern.ch; tags are ROOT release tags like `v6-40-04` and are immutable per Harbor policy). On top of it the image installs `python3-jsonschema`, which the suite runner needs, and `libfftw3-dev`, without which `RooFFTConvPdf` models cannot be evaluated.
+
+## Run the suite
+
+With checkouts of the fixtures and of the suite next to this one:
+
+```bash
+docker run --rm -v "$PWD/../HS3TestFixtures":/work:ro -v "$PWD/../HS3TestSuiteCode":/suite:ro hs3testsuite-roofit:v6-40-04 \
+  sh -c 'PYTHONPATH=/suite:$PYTHONPATH python3 -m hs3suite run --root /work'
+```
+
+Extend `PYTHONPATH` inside the container as shown; `docker run -e PYTHONPATH=...` replaces the image's value, which is where both the plugin and ROOT are found.
 
 To publish, run the *Build image* workflow from the Actions tab with a `root_tag`. It pushes `ghcr.io/hep-statistics-serialization-standard/hs3testsuite-roofit:<tag>` and prints the digest in the job summary. Pin fixtures to that `@sha256:` digest, since fixtures pin the exact image that generated them.
