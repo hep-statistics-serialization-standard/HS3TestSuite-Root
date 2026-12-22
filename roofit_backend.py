@@ -51,9 +51,14 @@ class RooFitBackend:
                 raise RuntimeError(f"RooFit exportJSON failed for {output_path}")
 
     def structure(self, workspace) -> dict[str, list[str]]:
+        # RooWorkspace keeps resolution models in a category of their own: allPdfs()
+        # and allFunctions() both leave them out. HS3 lists them under distributions
+        # (a RooAddModel, as "mixture_model") or under functions (a RooGaussModel, as
+        # "gauss_model_function"), so they are reported under both.
+        models = [obj.GetName() for obj in workspace.allResolutionModels()]
         return {
-            "pdfs": sorted(obj.GetName() for obj in workspace.allPdfs()),
-            "functions": sorted(obj.GetName() for obj in workspace.allFunctions()),
+            "pdfs": sorted([obj.GetName() for obj in workspace.allPdfs()] + models),
+            "functions": sorted([obj.GetName() for obj in workspace.allFunctions()] + models),
             "data": sorted(obj.GetName() for obj in workspace.allData()),
         }
 
@@ -126,8 +131,11 @@ class RooFitBackend:
         func = workspace.function(name) or workspace.arg(name)
         if not func:
             raise AssertionError(f"function {name!r} not found")
-        if isinstance(func, self.ROOT.RooAbsPdf):
+        if isinstance(func, self.ROOT.RooAbsPdf) and not isinstance(
+            func, self.ROOT.RooResolutionModel
+        ):
             # workspace.function() also finds pdfs, whose raw value is unnormalised.
+            # A resolution model is a pdf class too, but HS3 lists it as a function.
             raise AssertionError(f"{name!r} is a pdf; scan it with a pdf_scan, which normalises it")
         # A RooAbsReal carries no normalisation, so its raw value is already comparable.
         return self._scan(workspace, check, lambda: float(func.getVal()))
