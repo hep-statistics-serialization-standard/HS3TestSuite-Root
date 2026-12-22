@@ -24,7 +24,8 @@ The wrapper just forwards to the suite's own tool, vendored in the workspace at 
 - `twice_delta_nll_scan` reports `2 * (NLL(point) - NLL(reference))`; the subtraction cancels backend-dependent constant NLL offsets. The NLL is built once and re-evaluated by mutating vars in place; `EvalBackend("legacy")` and `NumCPU(1)` are pinned.
 - `suppress_root_output()` dups fds 1/2 to `/dev/null`, because ROOT's C++ diagnostics bypass `RooMsgService` and `redirect_stdout` alike. New ROOT calls that print go inside.
 - `importJSON`/`exportJSON` signal failure by *returning false*. `upconvert` must raise, never write a partial file — its `output_path` is moved over the fixture on clean return.
-- `RooConstVar` parameters are skipped with a note, not raised on: HS3 legitimately serializes fixed values that way.
+- `RooConstVar` parameters in a `reference_point` are skipped, not raised on: HS3 legitimately serializes fixed values that way. A `RooConstVar` among the `scan_parameters` raises — scanning it would freeze zeros.
+- PyROOT null pointers are falsy but not `None`: test lookups with `if not obj`.
 
 ## Build
 
