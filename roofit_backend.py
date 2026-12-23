@@ -88,7 +88,12 @@ class RooFitBackend:
         self._apply_parameter_point(workspace, check["reference_point"])
         with suppress_root_output():
             nlls = [
-                pdf.createNLL(data, self.ROOT.RooFit.NumCPU(1), self.ROOT.RooFit.EvalBackend("legacy"))
+                pdf.createNLL(
+                    data,
+                    self.ROOT.RooFit.NumCPU(1),
+                    self.ROOT.RooFit.EvalBackend("legacy"),
+                    *self._model_config_args(workspace, pdf),
+                )
                 for pdf, data in pdf_data_objs
             ]
             if len(nlls) == 1:
@@ -112,6 +117,23 @@ class RooFitBackend:
             with suppress_root_output():
                 values.append(2.0 * (float(combined_nll.getVal()) - reference))
         return values
+
+    def _model_config_args(self, workspace, pdf) -> list[Any]:
+        """The parts of the likelihood that a ModelConfig of the pdf holds besides pdf and data.
+
+        Without them the NLL lacks the external constraints (e.g. the regularization of an
+        unfolding) and normalizes the constraint terms over their parameters.
+        """
+        for obj in workspace.allGenericObjects():
+            if obj.InheritsFrom("RooStats::ModelConfig") and obj.GetPdf() and obj.GetPdf().GetName() == pdf.GetName():
+                globs = obj.GetGlobalObservables()
+                # Given even if there are none, or the external constraints are normalized over their parameters.
+                args = [self.ROOT.RooFit.GlobalObservables(globs if globs else self.ROOT.RooArgSet())]
+                constraints = obj.GetExternalConstraints()
+                if constraints and constraints.size() > 0:
+                    args.append(self.ROOT.RooFit.ExternalConstraints(constraints))
+                return args
+        return []
 
     def run_pdf_scan(self, workspace, check: dict[str, Any], hs3_path: Path) -> list[float]:
         target = check["target"]
