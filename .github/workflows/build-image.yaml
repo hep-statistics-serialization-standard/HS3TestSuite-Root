@@ -20,17 +20,11 @@ permissions:
   contents: read
   packages: write
 
-# One run at a time: parallel pushes of the shared layers to the same GHCR repo collide.
-concurrency:
-  group: build-image
-  cancel-in-progress: false
-
 jobs:
   build:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
-      max-parallel: 1  # same reason as the concurrency group above
       matrix:
         root_tag: ${{ inputs.root_tag && fromJSON(format('["{0}"]', inputs.root_tag)) || fromJSON('["v6-36-14", "v6-40-04", "v6-42-00"]') }}
     env:
@@ -54,7 +48,16 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Push
-        run: |
-          docker push "$IMG"
-          echo "Pushed \`$(docker inspect --format '{{index .RepoDigests 0}}' "$IMG")\`" >> "$GITHUB_STEP_SUMMARY"
+      # Same build again, fully cached, pushed by buildkit itself: `docker push` of the
+      # loaded image fails against GHCR with "unknown blob".
+      - uses: docker/build-push-action@v6
+        id: push
+        with:
+          context: .
+          file: roofit.Dockerfile
+          platforms: linux/amd64
+          build-args: ROOT_TAG=${{ matrix.root_tag }}
+          tags: ${{ env.IMG }}
+          push: true
+      - name: Summary
+        run: echo "Pushed \`$IMG@${{ steps.push.outputs.digest }}\`" >> "$GITHUB_STEP_SUMMARY"
